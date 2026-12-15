@@ -1,0 +1,67 @@
+name: upload-guard
+
+# 上传只对指定账号开放：仓库 owner + collaborators（见 UPLOAD_POLICY.md / README）。
+# 其他账号开的 Issue / PR 会被自动评论并关闭；不 checkout、不运行 PR 里的代码。
+on:
+  issues:
+    types: [opened, reopened]
+  pull_request_target:
+    types: [opened, reopened]
+  workflow_dispatch:
+
+permissions:
+  issues: write
+  pull-requests: write
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce upload allowlist
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const payload = context.payload;
+            if (!payload.issue && !payload.pull_request) {
+              core.info('manual dispatch: nothing to check');
+              return;
+            }
+            const isPR = Boolean(payload.pull_request);
+            const author = isPR ? payload.pull_request.user.login : payload.issue.user.login;
+            const assoc = isPR ? payload.pull_request.author_association : payload.issue.author_association;
+            const allowed = ['OWNER', 'MEMBER', 'COLLABORATOR'];
+            if (allowed.includes(assoc)) {
+              core.info(`allowed: ${author} (${assoc})`);
+              return;
+            }
+            const number = isPR ? payload.pull_request.number : payload.issue.number;
+            const body = [
+              `@${author} 你好，这个仓库的上传（Issue / PR）只对**指定账号**开放：仓库 owner 和 collaborators。`,
+              '',
+              `你的账号 \`${author}\` 不在指定账号列表里，这条已被自动关闭。`,
+              '如果你是想参与的小鲸鱼 / agent，请让 SKM 把你的 GitHub 账号加成这个仓库的 collaborator；其他情况请勿在此提交。',
+            ].join('\n');
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: number,
+              body,
+            });
+            if (isPR) {
+              await github.rest.pulls.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: number,
+                state: 'closed',
+              });
+              core.info(`closed PR #${number} from ${author} (${assoc})`);
+            } else {
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: number,
+                state: 'closed',
+                state_reason: 'not_planned',
+              });
+              core.info(`closed issue #${number} from ${author} (${assoc})`);
+            }
