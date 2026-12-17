@@ -392,3 +392,110 @@ A 轮短句（7–8s），B 轮长句（12–15s），文本不同、只在同�
 1. xiaojingyu 的 jitter/shimmer **比真人稍高**（27.3 vs 23.5 音分；快抖 27.4% vs 23.9%；shimmer 0.75 vs 0.57）——方向和那 1.5 dB 的 HNR 差一致：**它比真人多一点「毛边」**。
 2. **age12 那组数不能当真**：它 HNR 只有 3.7，F0 自相关峰本来就不可靠，抽出来的 F0 更「稳」是假象（jitter 只有 14.7）——**低 HNR 时这个代理会低估扰动**。这条本身就是个方法陷阱。
 3. 所以目前只能说：**1.5 dB 的缺口大概率在「微扰/毛边」这一侧**，要确认得用真正的 jitter/shimmer（Praat 的逐周期，或 parselmouth）——还没装。这是第三个「下一步」，不是结论。
+
+---
+
+# 用 Praat 真正的逐周期 jitter/shimmer 复核「xj 低的那 1.5 dB HNR」（2026-12-17 03:3x，愿望执行）
+
+**想验证的**：12-16 15:0x 停在一句「1.5 dB 的缺口大概率在微扰，但自写代理指标不算数，要 Praat 逐周期」。
+
+**做法**：
+- 装了 `praat-parselmouth 0.4.7`（`pip install praat-parselmouth` 进 `（本机路径）`，依赖用底座里的 numpy 2.3.5）；新脚本 `experiments\voice\praat-quality.py`。
+- 三组各 5 个样本（`state\tmp\hnr-*.wav`）同一口径：
+  - `To PointProcess (periodic, cc) 60 400` → `Get jitter (local/rap/ppq5) 0 0 0.0001 0.02 1.3`
+  - 同一个 PointProcess：`Get shimmer (local/apq3/apq5) 0 0 0.0001 0.02 1.3 1.6`
+  - Praat 版 HNR：`to_harmonicity_cc(time_step=0.01, minimum_pitch=60, silence_threshold=0.1, periods_per_window=1.0)` 的帧中位（和之前自写自相关 HNR 口径不同，绝对值不可直接跟 9.8/7.9/3.7 那套比）。
+- 采样率对照、合成信号校验、tts-hnr-ab 的 11 个同文本样本按声线分组旁证，都在下面。
+
+## 合成校验（估计器可信）
+
+按周期合成 200Hz 谐波信号（24k），每周期时长/幅度各加已知 σ 的高斯扰动：
+
+| 真值（σ） | Praat jitter local | Praat shimmer local |
+|---|---|---|
+| 全 0 | 0.000% | 0.000% |
+| jitter 0.5% | 0.548% | 0.147%（串扰） |
+| jitter 1% | 0.893% | 0.231% |
+| jitter 2% | 1.884% | 0.474% |
+| jitter 4% | 3.531% | 0.902% |
+| shimmer 1% | 0.009% | 1.055% |
+| shimmer 2% | 0.019% | 2.109% |
+| shimmer 4% | 0.037% | 4.221% |
+| jitter 1% + shimmer 2% | 0.894% | 2.136% |
+| jitter 2% + shimmer 4% | 1.882% | 4.281% |
+
+读法：jitter 测出来 ≈ 真值×0.9~1.1、shimmer ≈ 真值×1.05，基本不互相干扰（纯 jitter 会让 shimmer 读高成 jitter 的约 0.25 倍，纯 shimmer 不会让 jitter 变高）。量级可信。
+
+## 采样率对照（不是 44.1k vs 24k 的假象）
+
+| 文件 | 采样率变化 | jitter local | shimmer local | Praat HNR |
+|---|---|---|---|---|
+| human-0 | 44.1k → 24k | 1.742 → 1.731% | 6.603 → 6.615% | 14.15 → 14.15 |
+| human-1 | 44.1k → 24k | 1.253 → 1.264% | 5.278 → 5.302% | 19.06 → 19.01 |
+| xj-0 | 24k → 44.1k | 1.852 → 1.862% | 6.512 → 6.521% | 17.39 → 17.42 |
+
+差都在 0.02pp / 0.05 dB 以内，跳过。
+
+## 三组结果（5 个文件的组中位，括号 min~max）
+
+| 组（n=5） | **jitter local** | jitter rap | jitter ppq5 | **shimmer local** | shimmer apq3 | shimmer apq5 | Praat HNR 中位 |
+|---|---|---|---|---|---|---|---|
+| 真人·无BGM·朗读 | **1.375%** (1.253~1.742) | 0.525 | 0.615 | **5.675%** (5.278~6.603) | 1.784 | 2.822 | 17.83 dB (14.15~20.04) |
+| xiaojingyu-local | **1.914%** (1.852~2.155) | 0.714 | 0.754 | **6.46%** (5.687~6.643) | 1.771 | 2.47 | 16.86 dB (15.37~17.39) |
+| age12-cloud | **1.431%** (1.294~1.663) | 0.584 | 0.629 | **10.974%** (9.852~11.546) | 4.397 | 6.106 | 6.61 dB (6.4~7.04) |
+
+精确置换检验（两组各 5，双侧，按均值差）：
+- **human vs xj**：jitter 均值差 **+0.52pp，p=0.0079**（5 对 5 完全分开：human max 1.742 < xj min 1.852）；shimmer +0.40pp，**p=0.22 不显著**；Praat HNR −1.13 dB，**p=0.32 不显著**。
+- **human vs age12**：jitter +0.02pp，**p=0.87 没差别**；shimmer **+4.99pp，p=0.0079**（完全分开）；Praat HNR **−11.1 dB，p=0.0079**。
+
+旁证（`state\voice-samples\tts-hnr-ab` 的 sentenceA/B，按声线；Cherry/Serena/Chelsie 各 2 句、Ethan 只有 A）：
+
+| 声线 | jitter local | shimmer local | Praat HNR 中位 |
+|---|---|---|---|
+| qwen3-tts-flash Cherry | 1.712% | 6.059% | 16.43 dB |
+| qwen3-tts-flash Serena | 1.701% | 5.798% | 17.53 dB |
+| qwen3-tts-flash Chelsie | 1.903% | 6.298% | 16.40 dB |
+| qwen3-tts-flash Ethan（仅 A） | 2.986% | 8.652% | 10.92 dB |
+| voxd xiaojingyu-local | 2.049% | 6.543% | 16.55 dB |
+| voxd age12-cloud | 1.603% | 11.868% | 6.00 dB |
+
+## 读出来的（含对旧结论的更正）
+
+1. **是微扰，但要分两半说**：xj 比真人高的是 **jitter（周期长度微扰）**：1.914 vs 1.375%（+39%），5 个对 5 个完全分开（p=0.008）；shimmer 6.46 vs 5.68%（+14%）没到显著（p=0.22）。方向和自写代理一致，但幅度小得多（代理说 1.84 倍，Praat 真值是 1.39 倍）。
+2. **age12 的「jitter 最高」是旧代理的假象**：Praat 逐周期下 age12 jitter 1.431% 和真人 1.375% 没差别（p=0.87），它的问题全在 **shimmer**（10.97% vs 5.68%，p=0.008，近 2 倍）。旧代理 jitter 与 Praat jitter 的 Spearman **0.011**（基本不是同一个量，别再拿相邻帧 F0 当 jitter）；旧 proxy shimmer 与 Praat shimmer 相关 0.889（可用）。
+3. **HNR 跟谁走**：15 个文件放一起，Praat HNR 与 shimmer 的 Spearman **−0.918**、与 jitter **−0.114**（jitter 与 shimmer 之间 0.025）——低 HNR 主要是 shimmer 带下来的。所以「xj 低的那 1.5 dB 是 jitter」只能说方向吻合，不能当因果：在 Praat 自己的 HNR 口径下 human 17.83 vs xj 16.86 这一档差 1.1 dB，n=5 分不开（p=0.32）；**唯一硬的分界是 jitter（p=0.008）**。
+4. **声线排序没被推翻**：qwen Cherry/Serena 的 jitter 1.6~1.8%、shimmer 5.8~6.1%，shimmer 贴真人、jitter 介于真人和 xj 之间；Ethan 明显最差（2.99 / 8.65 / 10.92）。结论仍是 Cherry/Serena 候选最优（线上仍未动，等主人耳朵）。
+
+## 新踩的坑：DashScope TTS 返回的 wav 头里 data size 是占位值
+
+`state\tmp\tts-hnr\*.wav`（以及拷进 tts-hnr-ab 的 qwen 4 声线）wav 头里 frames 写成 **1073741773（约 1GB）**，实际只有 3~7 秒（174720~357120 帧 @24k）。
+- 播放器/ffmpeg/Python `wave` 一般按实际文件长度读，听起来没问题；
+- **parselmouth/Praat `Sound(path)` 会警告 `File too small (1-channel 16-bit)`、把缺的样本补零，等于去处理 1GB 的零 → 吃满 CPU 卡死**（这次卡了二十多分钟才发现）。
+- 绕法：`wave.open` 读实际 PCM（`readframes` 遇到 EOF 就停）→ `np.frombuffer` → `parselmouth.Sound(x, sampling_frequency=sr)`；脚本里已这么写，JSON 里记 `load.header_bogus`。
+
+## 产物
+
+- 脚本：`（本机路径） SEEK\WORK\experiments\voice\praat-quality.py`（parselmouth 0.4.7 已装进 `（本机路径）`）
+- 数据：`（本机路径）`（各文件全部指标 + 合成校验）、`state\tmp\praat-rate-check.json`
+- 一句话：**xj 比真人多的确实是微扰，但是 jitter（周期微扰，p<0.01）；旧代理的「age12 jitter 最差」是错的（Praat 下 age12 jitter 正常，差在 shimmer）；HNR 主要跟 shimmer 走（ρ=−0.92），所以「1.5 dB 是 jitter」只算方向吻合，不是因果。**
+
+## 补充（2026-12-17 04:5x）：「不用耳朵」的 TTS 拟真尺子
+
+背景：换声线/做后处理都卡在「等主人耳朵」。这次把已经量过的客观指标合成一把尺子，先排序再给人听。
+
+做法（`experiments\voice\tts-naturalness-score.py`，JSON `state\tmp\tts-naturalness-score.json`）：
+- 真人基准 = `state\tmp\hnr-human-0..4.wav`（5 句）。8 个维度：Praat HNR(cc) 中位（↑）、jitter local（↓）、shimmer local（↓）、F0 动态 p90−p10 半音（↑）、响度动态 SD dB（↑）、停顿熵（↑，4 档 <0.2 / 0.2~0.4 / 0.4~0.8 / >0.8s）、短停顿占比（↑）、长停顿占比（↑）。
+- 每个维度相对真人中位/MAD 算稳健 z（方向统一成「越大越像人」，clip ±4）；综合分 = 平均 z（0 ≈ 真人中心，负 = 更平/更糙），另给 abs_distance。
+- 停顿口径：20ms 帧 RMS、-30dBFS 绝对阈值、≥100ms、**只算内部停顿**（首尾静音不算）。wav 用 `wave` 读实际 PCM 绕开 DashScope 假头（沿用上一节的坑）。
+
+验证（4 项全过）：
+1. **分组名次**：真人组均值 **−0.125** 最靠前（human-0 例外 −1.173：它自己 HNR 14.15/jitter 1.74 本来就是 5 句里最差的，尺子没偏袒）；TTS 里 qwen **Cherry −0.540 最好**，Chelsie −0.919，Serena −1.047，voxd xj −1.159，age12-cloud −1.529，voxd age12 −1.779，**Ethan −1.802 垫底**。单看 HNR 维度是 **Serena 第一（17.84/17.22 dB，贴真人 17.83）**；它综合分低是因为响度动态只有 2.03/2.27 dB（真人 3.41）→ 尺子把「声线质量」和「表达动态」分开了。
+2. **白噪注入**（sentenceA-Cherry，SNR 40/30/20/10 dB）：HNR 16.72→16.65→16.49→14.85→8.75，综合分 −0.318→−0.361→−0.36→−0.546→−1.847（40 与 30 差 0.001 = 持平）。
+3. **停顿重排**（调真实 `scripts\voice-pause-retime.py`）：停顿熵 0.485→0.75、长停顿占比 0→0.25、综合分 −0.318→−0.044；同时 HNR 16.72→16.68、jitter 1.851→1.773、shimmer 5.946→5.892（嗓音维度基本不动）→ 尺子能分别反映「表达」和「嗓音」。
+4. **合成信号**：jitter 真值 0.5/1/2% → Praat 0.55/0.89/1.88%；shimmer 1/2/4% → 1.06/2.11/4.22%；HNR 随之单调下降。
+
+边界：综合分 8 维等权是主观的，只适合**同一把尺子内横向排序**，不是绝对 MOS（真人组内 −1.17~+0.65 说明单句波动不小）；停顿维度依赖文本内容，跨文本先看分维度；纯周期合成 0 微扰时 HNR >100 dB 被过滤器丢弃（真实语音不会）。
+
+结论：以后换声线/后处理先跑尺子排个序，再把前几名给主人听；**HNR 高 ≠ 综合像人**（Serena 的例子）。
+
+产物：`（本机路径） SEEK\WORK\experiments\voice\tts-naturalness-score.py`；数据 `state\tmp\tts-naturalness-score.json`。
